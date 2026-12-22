@@ -15,6 +15,81 @@ jobs:
           F=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
           sed -i -E "s/(int APP_ID = )[0-9]+/\1$ID/" $F
           sed -i -E "s/(String APP_HASH = )\"[^\"]*\"/\1\"$HASH\"/" $F
+      - name: Name and icon
+        run: |
+          R=TMessagesProj/src/main/res
+          sed -i -E 's/(<string name="AppName(Beta)?">)[^<]*/\1GrofGram/' $R/values/strings.xml
+          mkdir -p $R/drawable-nodpi $R/mipmap-xxxhdpi $R/mipmap-anydpi-v26
+          cp grofgram.png $R/drawable-nodpi/grofgram_fg.png
+          cp grofgram.png $R/mipmap-xxxhdpi/grofgram.png
+          echo '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background><color android:color="#7B4DFF"/></background><foreground android:drawable="@drawable/grofgram_fg"/></adaptive-icon>' > $R/mipmap-anydpi-v26/grofgram.xml
+          find . -name 'AndroidManifest*.xml' -exec sed -i -E 's#android:(icon|roundIcon)="@(mipmap|drawable)/[^"]*launcher[^"]*"#android:\1="@mipmap/grofgram"#g' {} +
+      - name: GrofGram settings
+        run: |
+          python3 <<'EOF'
+          U = 'TMessagesProj/src/main/java/org/telegram/ui/'
+
+          def patch(name, mark, text):
+              s = open(U + name, encoding='utf-8').read()
+              assert mark in s, 'not found: ' + mark
+              open(U + name, 'w', encoding='utf-8').write(s.replace(mark, text + mark, 1))
+
+          patch('SettingsActivity.java',
+                'items.add(SettingCell.Factory.of(10, ',
+                'items.add(SettingCell.Factory.of(100, 0xFF7B4DFF, 0xFF7B4DFF, R.drawable.settings_features, "Настройки GrofGram"));' + chr(10))
+          patch('SettingsActivity.java',
+                'case 11:' + chr(10) + '                presentSettingFragment(new PremiumPreviewFragment',
+                'case 100:' + chr(10) + 'presentSettingFragment(new GrofGramSettingsActivity());' + chr(10) + 'break;' + chr(10))
+          patch('DialogsActivity.java',
+                'hasOnlySlefStories = onlySelfStories;',
+                'if (org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false)) { onlySelfStories = false; newVisibility = false; }' + chr(10))
+
+          open(U + 'GrofGramSettingsActivity.java', 'w', encoding='utf-8').write('''package org.telegram.ui;
+
+          import android.view.View;
+
+          import org.telegram.messenger.MessagesController;
+          import org.telegram.ui.Cells.TextCheckCell;
+          import org.telegram.ui.Components.UItem;
+          import org.telegram.ui.Components.UniversalAdapter;
+          import org.telegram.ui.Components.UniversalFragment;
+
+          import java.util.ArrayList;
+
+          public class GrofGramSettingsActivity extends UniversalFragment {
+              @Override
+              protected CharSequence getTitle() {
+                  return "Настройки GrofGram";
+              }
+
+              private boolean hideStories() {
+                  return MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false);
+              }
+
+              @Override
+              protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+                  items.add(UItem.asHeader("Чаты"));
+                  items.add(UItem.asCheck(1, "Скрыть истории").setChecked(hideStories()));
+                  items.add(UItem.asShadow("После переключения перезапусти приложение."));
+              }
+
+              @Override
+              protected void onClick(UItem item, View view, int position, float x, float y) {
+                  if (item.id == 1) {
+                      boolean value = !hideStories();
+                      MessagesController.getGlobalMainSettings().edit().putBoolean("grof_hide_stories", value).apply();
+                      item.checked = value;
+                      ((TextCheckCell) view).setChecked(value);
+                  }
+              }
+
+              @Override
+              protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+                  return false;
+              }
+          }
+          ''')
+          EOF
       - name: Free space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - name: Build
