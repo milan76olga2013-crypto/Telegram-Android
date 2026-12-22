@@ -35,9 +35,6 @@ jobs:
               open(U + name, 'w', encoding='utf-8').write(s.replace(mark, text + mark, 1))
 
           patch('SettingsActivity.java',
-                'items.add(SettingCell.Factory.of(10, ',
-                'items.add(SettingCell.Factory.of(100, 0xFF7B4DFF, 0xFF7B4DFF, R.drawable.settings_features, "Настройки GrofGram"));' + chr(10))
-          patch('SettingsActivity.java',
                 'case 11:' + chr(10) + '                presentSettingFragment(new PremiumPreviewFragment',
                 'case 100:' + chr(10) + 'presentSettingFragment(new GrofGramSettingsActivity());' + chr(10) + 'break;' + chr(10))
           def swap(name, old, new):
@@ -53,11 +50,170 @@ jobs:
                'boolean newVisibility;' + chr(10) + '        if (communityId != 0) {',
                'boolean newVisibility;' + chr(10) + '        if (grofHide || communityId != 0) {')
 
-          open(U + 'GrofGramSettingsActivity.java', 'w', encoding='utf-8').write('''package org.telegram.ui;
+          patch('SettingsActivity.java',
+                'items.add(SettingCell.Factory.of(1, ',
+                'items.add(SettingCell.Factory.of(100, 0xFF9B6BFF, 0xFF7B4DFF, R.drawable.settings_features, "Настройки GrofGram", "Чаты, профиль, оформление"));' + chr(10) + 'items.add(UItem.asShadow(null));' + chr(10))
 
-          import android.view.View;
+          pref = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("%s", false)'
+          swap('DialogsActivity.java',
+               'SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));',
+               'SpannableStringBuilder ssb = new SpannableStringBuilder("GrofGram");')
+          swap('DialogsActivity.java',
+               'ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);',
+               '')
+          swap('Cells/DialogCell.java',
+               'avatarImage.setRoundRadius(avatarRadius);',
+               'avatarImage.setRoundRadius(' + pref % 'grof_square_avatars' + ' ? dp(10) : avatarRadius);')
+          swap('ProfileActivity.java',
+               'if (user != null && username != null) {' + chr(10) + '                    usernameRow = rowCount++;',
+               'if (user != null && (username != null || ' + pref % 'grof_show_id' + ')) {' + chr(10) + '                    usernameRow = rowCount++;')
+          swap('ProfileActivity.java',
+               'detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), ',
+               'detailCell.setTextAndValue(text, ' + pref % 'grof_show_id' + ' ? TextUtils.concat(alsoUsernamesString(username, usernames, value), " · ID " + (userId != 0 ? userId : chatId)) : alsoUsernamesString(username, usernames, value), ')
 
+          swap('Components/ChatActivityEnterView.java',
+               'public boolean processSendingText(CharSequence text, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {',
+               'public boolean processSendingText(CharSequence text, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {' + chr(10) + 'text = org.telegram.ui.GrofPlugins.apply(text);')
+          swap('../messenger/LocaleController.java',
+               'public static String formatShortNumber(int number, int[] rounded) {',
+               'public static String formatShortNumber(int number, int[] rounded) {' + chr(10) + 'if (' + pref % 'grof_exact_numbers' + ') { if (rounded != null) rounded[0] = number; return String.valueOf(number); }')
+          c = open(U + 'Cells/ChatMessageCell.java', encoding='utf-8').read()
+          old = 'LocaleController.getInstance().getFormatterDay()'
+          assert old in c
+          c = c.replace(old, '(' + pref % 'grof_seconds' + ' ? LocaleController.getInstance().getFormatterDayWithSeconds() : ' + old + ')')
+          open(U + 'Cells/ChatMessageCell.java', 'w', encoding='utf-8').write(c)
+
+          swap('DialogsActivity.java',
+               '(searching && !onlySelect) || floatingButtonHidden);',
+               '(searching && !onlySelect) || floatingButtonHidden || ' + pref % 'grof_hide_fab' + ');')
+          swap('ActionBar/ActionBar.java',
+               'if (Theme.canStartHolidayAnimation()) {',
+               'if (Theme.canStartHolidayAnimation() || ' + pref % 'grof_snow' + ') {')
+          swap('ProfileActivity.java',
+               'if (!isBot && (hasPhone || !hasInfo)) {' + chr(10) + '                    phoneRow = rowCount++;',
+               'if (!isBot && (hasPhone || !hasInfo) && !(' + pref % 'grof_hide_phone' + ' && userId == getUserConfig().getClientUserId())) {' + chr(10) + '                    phoneRow = rowCount++;')
+
+          au = 'TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java'
+          s = open(au, encoding='utf-8').read()
+          for fn in ('vibrateCursor', 'vibrate'):
+              head = 'public static void ' + fn + '(View view) {'
+              assert s.count(head) == 1, fn
+              s = s.replace(head, head + chr(10) + '        if (' + pref % 'grof_no_vibrate' + ') return;')
+          open(au, 'w', encoding='utf-8').write(s)
+          swap('../messenger/NotificationsController.java',
+               'public void playOutChatSound() {',
+               'public void playOutChatSound() {' + chr(10) + '        if (' + pref % 'grof_no_send_sound' + ') return;')
+          swap('DialogsActivity.java',
+               'new SpannableStringBuilder("GrofGram")',
+               'new SpannableStringBuilder(' + pref % 'grof_title_chats' + ' ? "Чаты" : "GrofGram")')
+
+          open(U + 'GrofPlugins.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
           import org.telegram.messenger.MessagesController;
+
+          import java.util.Iterator;
+
+          public class GrofPlugins {
+              public static final String[] SETTINGS = {"hide_stories", "square_avatars", "show_id", "exact_numbers", "seconds", "hide_fab", "snow", "hide_phone", "no_vibrate", "no_send_sound", "title_chats"};
+
+              public static JSONArray list() {
+                  try {
+                      return new JSONArray(MessagesController.getGlobalMainSettings().getString("grof_plugins", "[]"));
+                  } catch (Exception e) {
+                      return new JSONArray();
+                  }
+              }
+
+              private static void save(JSONArray array) {
+                  MessagesController.getGlobalMainSettings().edit().putString("grof_plugins", array.toString()).apply();
+              }
+
+              public static JSONObject parse(String text) {
+                  try {
+                      if (text == null || text.length() > 10000) return null;
+                      JSONObject plugin = new JSONObject(text.trim());
+                      return plugin.optString("name").length() == 0 ? null : plugin;
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              public static String describe(JSONObject plugin) {
+                  StringBuilder text = new StringBuilder(plugin.optString("name"));
+                  JSONObject settings = plugin.optJSONObject("settings");
+                  if (settings != null) {
+                      for (String key : SETTINGS) {
+                          if (settings.has(key)) text.append("\n").append(key).append(": ").append(settings.optBoolean(key) ? "вкл" : "выкл");
+                      }
+                  }
+                  JSONObject replacements = plugin.optJSONObject("replacements");
+                  if (replacements != null) {
+                      Iterator<String> keys = replacements.keys();
+                      while (keys.hasNext()) {
+                          String key = keys.next();
+                          text.append("\n").append(key).append(" → ").append(replacements.optString(key));
+                      }
+                  }
+                  return text.toString();
+              }
+
+              public static void install(JSONObject plugin) {
+                  JSONArray old = list();
+                  JSONArray array = new JSONArray();
+                  for (int i = 0; i < old.length(); i++) {
+                      JSONObject item = old.optJSONObject(i);
+                      if (item != null && !item.optString("name").equals(plugin.optString("name"))) array.put(item);
+                  }
+                  array.put(plugin);
+                  save(array);
+                  JSONObject settings = plugin.optJSONObject("settings");
+                  if (settings != null) {
+                      for (String key : SETTINGS) {
+                          if (settings.has(key)) MessagesController.getGlobalMainSettings().edit().putBoolean("grof_" + key, settings.optBoolean(key)).apply();
+                      }
+                  }
+              }
+
+              public static void remove(int index) {
+                  JSONArray old = list();
+                  JSONArray array = new JSONArray();
+                  for (int i = 0; i < old.length(); i++) {
+                      if (i != index) array.put(old.optJSONObject(i));
+                  }
+                  save(array);
+              }
+
+              public static CharSequence apply(CharSequence text) {
+                  if (text == null) return null;
+                  String command = text.toString().trim();
+                  JSONArray array = list();
+                  for (int i = array.length() - 1; i >= 0; i--) {
+                      JSONObject plugin = array.optJSONObject(i);
+                      JSONObject replacements = plugin == null ? null : plugin.optJSONObject("replacements");
+                      if (replacements != null && replacements.has(command)) return replacements.optString(command);
+                  }
+                  return text;
+              }
+          }
+          ''')
+          open(U + 'GrofGramSettingsActivity.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+
+          import android.content.Context;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          import org.telegram.messenger.AndroidUtilities;
+          import org.telegram.messenger.BuildVars;
+          import org.telegram.messenger.MessagesController;
+          import org.telegram.messenger.R;
+          import org.telegram.messenger.browser.Browser;
+          import org.telegram.ui.ActionBar.Theme;
           import org.telegram.ui.Cells.TextCheckCell;
           import org.telegram.ui.Components.UItem;
           import org.telegram.ui.Components.UniversalAdapter;
@@ -66,30 +222,194 @@ jobs:
           import java.util.ArrayList;
 
           public class GrofGramSettingsActivity extends UniversalFragment {
-              @Override
-              protected CharSequence getTitle() {
-                  return "Настройки GrofGram";
+              private static final String[] KEYS = {"grof_hide_stories", "grof_square_avatars", "grof_show_id", "grof_exact_numbers", "grof_seconds", "grof_hide_fab", "grof_snow", "grof_hide_phone", "grof_no_vibrate", "grof_no_send_sound", "grof_title_chats"};
+              private View header;
+
+              private final int page;
+
+              public GrofGramSettingsActivity() {
+                  this(0);
               }
 
-              private boolean hideStories() {
-                  return MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false);
+              public GrofGramSettingsActivity(int page) {
+                  this.page = page;
+              }
+
+              @Override
+              protected CharSequence getTitle() {
+                  return page == 1 ? "Общие" : page == 2 ? "Оформление" : page == 3 ? "Чаты" : "Настройки GrofGram";
+              }
+
+              private boolean get(String key) {
+                  return MessagesController.getGlobalMainSettings().getBoolean(key, false);
+              }
+
+              private View header() {
+                  if (header != null) return header;
+                  Context context = getParentActivity();
+                  LinearLayout layout = new LinearLayout(context);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setGravity(Gravity.CENTER);
+                  ImageView icon = new ImageView(context);
+                  icon.setImageDrawable(context.getPackageManager().getApplicationIcon(context.getApplicationInfo()));
+                  layout.addView(icon, new LinearLayout.LayoutParams(AndroidUtilities.dp(84), AndroidUtilities.dp(84)));
+                  layout.addView(text(context, "GrofGram", 22, Theme.key_windowBackgroundWhiteBlackText));
+                  layout.addView(text(context, "Версия " + BuildVars.BUILD_VERSION_STRING + "\nНеофициальный клиент Telegram", 14, Theme.key_windowBackgroundWhiteGrayText));
+                  header = layout;
+                  return header;
+              }
+
+              private TextView text(Context context, String value, int size, int colorKey) {
+                  TextView view = new TextView(context);
+                  view.setText(value);
+                  view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+                  view.setTextColor(Theme.getColor(colorKey));
+                  view.setGravity(Gravity.CENTER);
+                  view.setPadding(0, AndroidUtilities.dp(8), 0, 0);
+                  return view;
               }
 
               @Override
               protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-                  items.add(UItem.asHeader("Чаты"));
-                  items.add(UItem.asCheck(1, "Скрыть истории").setChecked(hideStories()));
+                  if (page == 0) {
+                      items.add(UItem.asCustomShadow(header(), 220));
+                      items.add(UItem.asHeader("Категории"));
+                      items.add(UItem.asButton(31, R.drawable.msg_media, "Общие"));
+                      items.add(UItem.asButton(32, R.drawable.msg_theme, "Оформление"));
+                      items.add(UItem.asButton(33, R.drawable.msg_discussion, "Чаты"));
+                      items.add(UItem.asButton(20, R.drawable.msg_customize, "Плагины"));
+                      items.add(UItem.asShadow(null));
+                      items.add(UItem.asHeader("Ссылки"));
+                      items.add(UItem.asButton(40, R.drawable.msg_channel, "Каталог плагинов"));
+                      items.add(UItem.asShadow(null));
+                      return;
+                  }
+                  if (page == 1) {
+                      items.add(UItem.asHeader("Общие"));
+                      items.add(UItem.asCheck(3, "Показывать ID в профиле").setChecked(get(KEYS[2])));
+                      items.add(UItem.asCheck(4, "Точные числа вместо 1.2K").setChecked(get(KEYS[3])));
+                      items.add(UItem.asCheck(8, "Скрыть мой номер в профиле").setChecked(get(KEYS[7])));
+                      items.add(UItem.asShadow(null));
+                      items.add(UItem.asHeader("Звуки и вибрация"));
+                      items.add(UItem.asCheck(9, "Отключить вибрацию в приложении").setChecked(get(KEYS[8])));
+                      items.add(UItem.asCheck(10, "Отключить звук отправки").setChecked(get(KEYS[9])));
+                  } else if (page == 2) {
+                      items.add(UItem.asHeader("Аватарки"));
+                      items.add(UItem.asCheck(2, "Квадратные в списке чатов").setChecked(get(KEYS[1])));
+                      items.add(UItem.asShadow(null));
+                      items.add(UItem.asHeader("Список чатов"));
+                      items.add(UItem.asCheck(7, "Снег в шапке").setChecked(get(KEYS[6])));
+                      items.add(UItem.asCheck(11, "Заголовок «Чаты» вместо GrofGram").setChecked(get(KEYS[10])));
+                      items.add(UItem.asCheck(6, "Скрыть кнопку нового сообщения").setChecked(get(KEYS[5])));
+                  } else {
+                      items.add(UItem.asHeader("Чаты"));
+                      items.add(UItem.asCheck(1, "Скрыть истории").setChecked(get(KEYS[0])));
+                      items.add(UItem.asCheck(5, "Секунды во времени сообщений").setChecked(get(KEYS[4])));
+                  }
                   items.add(UItem.asShadow("После переключения перезапусти приложение."));
               }
 
               @Override
               protected void onClick(UItem item, View view, int position, float x, float y) {
-                  if (item.id == 1) {
-                      boolean value = !hideStories();
-                      MessagesController.getGlobalMainSettings().edit().putBoolean("grof_hide_stories", value).apply();
+                  if (item.id >= 1 && item.id <= 11) {
+                      String key = KEYS[item.id - 1];
+                      boolean value = !get(key);
+                      MessagesController.getGlobalMainSettings().edit().putBoolean(key, value).apply();
                       item.checked = value;
                       ((TextCheckCell) view).setChecked(value);
+                  } else if (item.id >= 31 && item.id <= 33) {
+                      presentFragment(new GrofGramSettingsActivity(item.id - 30));
+                  } else if (item.id == 40) {
+                      Browser.openUrl(getParentActivity(), "https://t.me/GrofPlugins");
+                  } else if (item.id == 20) {
+                      presentFragment(new GrofPluginsActivity());
                   }
+              }
+
+              @Override
+              protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+                  return false;
+              }
+          }
+          ''')
+          open(U + 'GrofPluginsActivity.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.view.View;
+          import android.widget.Toast;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import org.telegram.messenger.browser.Browser;
+          import org.telegram.ui.ActionBar.AlertDialog;
+          import org.telegram.ui.Components.UItem;
+          import org.telegram.ui.Components.UniversalAdapter;
+          import org.telegram.ui.Components.UniversalFragment;
+
+          import java.util.ArrayList;
+
+          public class GrofPluginsActivity extends UniversalFragment {
+              @Override
+              protected CharSequence getTitle() {
+                  return "Плагины";
+              }
+
+              @Override
+              protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+                  items.add(UItem.asHeader("Мои плагины"));
+                  JSONArray plugins = GrofPlugins.list();
+                  for (int i = 0; i < plugins.length(); i++) {
+                      JSONObject plugin = plugins.optJSONObject(i);
+                      if (plugin != null) items.add(UItem.asButton(100 + i, plugin.optString("name")));
+                  }
+                  items.add(UItem.asShadow(plugins.length() == 0 ? "Пока нет ни одного плагина." : "Нажми на плагин, чтобы посмотреть или удалить."));
+                  items.add(UItem.asButton(10, "Установить из буфера обмена"));
+                  items.add(UItem.asButton(11, "Каталог плагинов"));
+                  items.add(UItem.asShadow("Каталог открывает канал @GrofPlugins. Скопируй там текст плагина и вернись сюда."));
+              }
+
+              @Override
+              protected void onClick(UItem item, View view, int position, float x, float y) {
+                  if (item.id == 10) {
+                      install();
+                  } else if (item.id == 11) {
+                      Browser.openUrl(getParentActivity(), "https://t.me/GrofPlugins");
+                  } else if (item.id >= 100) {
+                      final int index = item.id - 100;
+                      JSONObject plugin = GrofPlugins.list().optJSONObject(index);
+                      if (plugin == null) return;
+                      AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                      builder.setTitle(plugin.optString("name"));
+                      builder.setMessage(GrofPlugins.describe(plugin));
+                      builder.setPositiveButton("Удалить", (dialog, which) -> {
+                          GrofPlugins.remove(index);
+                          listView.adapter.update(true);
+                      });
+                      builder.setNegativeButton("Закрыть", null);
+                      showDialog(builder.create());
+                  }
+              }
+
+              private void install() {
+                  ClipboardManager clipboard = (ClipboardManager) getParentActivity().getSystemService(Context.CLIPBOARD_SERVICE);
+                  ClipData clip = clipboard.getPrimaryClip();
+                  CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+                  final JSONObject plugin = GrofPlugins.parse(text == null ? null : text.toString());
+                  if (plugin == null) {
+                      Toast.makeText(getParentActivity(), "В буфере нет плагина", Toast.LENGTH_SHORT).show();
+                      return;
+                  }
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle("Установить плагин?");
+                  builder.setMessage(GrofPlugins.describe(plugin));
+                  builder.setPositiveButton("Установить", (dialog, which) -> {
+                      GrofPlugins.install(plugin);
+                      listView.adapter.update(true);
+                  });
+                  builder.setNegativeButton("Отмена", null);
+                  showDialog(builder.create());
               }
 
               @Override
