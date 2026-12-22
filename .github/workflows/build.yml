@@ -40,9 +40,18 @@ jobs:
           patch('SettingsActivity.java',
                 'case 11:' + chr(10) + '                presentSettingFragment(new PremiumPreviewFragment',
                 'case 100:' + chr(10) + 'presentSettingFragment(new GrofGramSettingsActivity());' + chr(10) + 'break;' + chr(10))
-          patch('DialogsActivity.java',
-                'hasOnlySlefStories = onlySelfStories;',
-                'if (org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false)) { onlySelfStories = false; newVisibility = false; }' + chr(10))
+          def swap(name, old, new):
+              s = open(U + name, encoding='utf-8').read()
+              assert s.count(old) == 1, 'not found once: ' + old
+              open(U + name, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          hide = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false)'
+          swap('DialogsActivity.java',
+               'boolean onlySelfStories = !isArchive() && ',
+               'boolean grofHide = ' + hide + ';' + chr(10) + 'boolean onlySelfStories = !grofHide && !isArchive() && ')
+          swap('DialogsActivity.java',
+               'boolean newVisibility;' + chr(10) + '        if (communityId != 0) {',
+               'boolean newVisibility;' + chr(10) + '        if (grofHide || communityId != 0) {')
 
           open(U + 'GrofGramSettingsActivity.java', 'w', encoding='utf-8').write('''package org.telegram.ui;
 
