@@ -24,7 +24,7 @@ jobs:
           cp grofgram.png $R/mipmap-xxxhdpi/grofgram.png
           echo '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background><color android:color="#7B4DFF"/></background><foreground android:drawable="@drawable/grofgram_fg"/></adaptive-icon>' > $R/mipmap-anydpi-v26/grofgram.xml
           find . -name 'AndroidManifest*.xml' -exec sed -i -E 's#android:(icon|roundIcon)="@(mipmap|drawable)/[^"]*launcher[^"]*"#android:\1="@mipmap/grofgram"#g' {} +
-      - name: GrofGram settings
+      - name: "GrofGram: правки 1"
         run: |
           python3 <<'EOF'
           U = 'TMessagesProj/src/main/java/org/telegram/ui/'
@@ -34,13 +34,20 @@ jobs:
               assert mark in s, 'not found: ' + mark
               open(U + name, 'w', encoding='utf-8').write(s.replace(mark, text + mark, 1))
 
-          patch('SettingsActivity.java',
-                'case 11:' + chr(10) + '                presentSettingFragment(new PremiumPreviewFragment',
-                'case 100:' + chr(10) + 'presentSettingFragment(new GrofGramSettingsActivity());' + chr(10) + 'break;' + chr(10))
           def swap(name, old, new):
               s = open(U + name, encoding='utf-8').read()
               assert s.count(old) == 1, 'not found once: ' + old
               open(U + name, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          pref = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("%s", false)'
+
+          def on(k): return pref % ('grof_' + k)
+          def after(name, head, k, code):
+              swap(name, head, head + chr(10) + '        if (' + on(k) + ') ' + code)
+
+          patch('SettingsActivity.java',
+                'case 11:' + chr(10) + '                presentSettingFragment(new PremiumPreviewFragment',
+                'case 100:' + chr(10) + 'presentSettingFragment(new GrofGramSettingsActivity());' + chr(10) + 'break;' + chr(10))
 
           hide = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("grof_hide_stories", false)'
           swap('DialogsActivity.java',
@@ -82,6 +89,27 @@ jobs:
           assert old in c
           c = c.replace(old, '(' + pref % 'grof_seconds' + ' ? LocaleController.getInstance().getFormatterDayWithSeconds() : ' + old + ')')
           open(U + 'Cells/ChatMessageCell.java', 'w', encoding='utf-8').write(c)
+          EOF
+      - name: "GrofGram: правки 2"
+        run: |
+          python3 <<'EOF'
+          U = 'TMessagesProj/src/main/java/org/telegram/ui/'
+
+          def patch(name, mark, text):
+              s = open(U + name, encoding='utf-8').read()
+              assert mark in s, 'not found: ' + mark
+              open(U + name, 'w', encoding='utf-8').write(s.replace(mark, text + mark, 1))
+
+          def swap(name, old, new):
+              s = open(U + name, encoding='utf-8').read()
+              assert s.count(old) == 1, 'not found once: ' + old
+              open(U + name, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          pref = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("%s", false)'
+
+          def on(k): return pref % ('grof_' + k)
+          def after(name, head, k, code):
+              swap(name, head, head + chr(10) + '        if (' + on(k) + ') ' + code)
 
           swap('DialogsActivity.java',
                '(searching && !onlySelect) || floatingButtonHidden);',
@@ -107,9 +135,6 @@ jobs:
                'new SpannableStringBuilder("GrofGram")',
                'new SpannableStringBuilder(' + pref % 'grof_title_chats' + ' ? "Чаты" : "GrofGram")')
 
-          def on(k): return pref % ('grof_' + k)
-          def after(name, head, k, code):
-              swap(name, head, head + chr(10) + '        if (' + on(k) + ') ' + code)
           after('ChatActivity.java', 'public boolean hasDoubleTap(View view, int position) {', 'no_double_tap', 'return false;')
           swap('ChatActivity.java',
                'slidingView == null && !inPreviewMode) {',
@@ -132,6 +157,27 @@ jobs:
                'if (statusDrawable == null || actionBar == null) {' + chr(10) + '            return;' + chr(10) + '        }' + chr(10) + '        if (' + on('no_status') + ') {' + chr(10) + '            statusDrawable.set((android.graphics.drawable.Drawable) null, false);' + chr(10) + '            return;' + chr(10) + '        }' + chr(10) + '        Long emojiStatusId')
           after('LaunchActivity.java', 'activeInstanceCount++;', 'keep_screen', 'getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);')
           after('../messenger/MediaController.java', 'public void startRaiseToEarSensors(ChatActivity chatActivity) {', 'no_raise', 'return;')
+          EOF
+      - name: "GrofGram: правки 3"
+        run: |
+          python3 <<'EOF'
+          U = 'TMessagesProj/src/main/java/org/telegram/ui/'
+
+          def patch(name, mark, text):
+              s = open(U + name, encoding='utf-8').read()
+              assert mark in s, 'not found: ' + mark
+              open(U + name, 'w', encoding='utf-8').write(s.replace(mark, text + mark, 1))
+
+          def swap(name, old, new):
+              s = open(U + name, encoding='utf-8').read()
+              assert s.count(old) == 1, 'not found once: ' + old
+              open(U + name, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          pref = 'org.telegram.messenger.MessagesController.getGlobalMainSettings().getBoolean("%s", false)'
+
+          def on(k): return pref % ('grof_' + k)
+          def after(name, head, k, code):
+              swap(name, head, head + chr(10) + '        if (' + on(k) + ') ' + code)
 
           # значки GrofGram: в шапке чата и в профиле
           swap('Components/ChatAvatarContainer.java',
@@ -182,8 +228,11 @@ jobs:
                'actionBar.setTitle(ssb, statusDrawable);',
                'actionBar.setTitle(ssb, statusDrawable);' + chr(10) + '                actionBar.setCenterTitleAndGlass(!' + on('left_title') + ');')
           after('Cells/ChatMessageCell.java', 'public void drawTime(Canvas canvas, float alpha, boolean fromParent) {', 'hide_sticker_time', 'if (currentMessageObject != null && currentMessageObject.isAnyKindOfSticker()) return;')
-
-          open(U + 'GrofBadges.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+          EOF
+      - name: "GrofGram: GrofBadges"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofBadges.java <<'GROF'
+          package org.telegram.ui;
 
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
@@ -302,8 +351,11 @@ jobs:
                   };
               }
           }
-          ''')
-          open(U + 'GrofPlugins.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+          GROF
+      - name: "GrofGram: GrofPlugins"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofPlugins.java <<'GROF'
+          package org.telegram.ui;
 
           import android.app.Activity;
           import android.text.SpannableStringBuilder;
@@ -507,8 +559,11 @@ jobs:
                   }
               }
           }
-          ''')
-          open(U + 'GrofGramSettingsActivity.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+          GROF
+      - name: "GrofGram: GrofGramSettingsActivity"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofGramSettingsActivity.java <<'GROF'
+          package org.telegram.ui;
 
           import android.content.Context;
           import android.util.TypedValue;
@@ -664,8 +719,11 @@ jobs:
                   return false;
               }
           }
-          ''')
-          open(U + 'GrofPluginsActivity.java', 'w', encoding='utf-8').write(r'''package org.telegram.ui;
+          GROF
+      - name: "GrofGram: GrofPluginsActivity"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofPluginsActivity.java <<'GROF'
+          package org.telegram.ui;
 
           import android.content.ClipData;
           import android.content.ClipboardManager;
@@ -746,8 +804,7 @@ jobs:
                   return false;
               }
           }
-          ''')
-          EOF
+          GROF
       - name: Free space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - name: Build
