@@ -1329,6 +1329,23 @@ jobs:
           line = 'checkCell.setTextAndCheck(item.text, item.checked, divider);'
           swap(A, line, line + n + '                if (item.subtext != null && item.text != null) checkCell.setTextAndValueAndCheck(item.text.toString(), item.subtext.toString(), item.checked, true, divider);', 'case VIEW_TYPE_CHECKRIPPLE:' + n + '                TextCheckCell checkCell')
           EOF
+      - name: "GrofGram: экран запуска"
+        run: |
+          R=TMessagesProj/src/main/res
+          mkdir -p $R/drawable
+          cat > $R/drawable/grof_splash.xml <<'GROF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="288dp" android:height="288dp" android:viewportWidth="288" android:viewportHeight="288">
+              <path android:fillColor="#2D2F3B" android:pathData="M144,74a70,70 0 1,1 0,140a70,70 0 1,1 0,-140Z"/>
+              <group android:translateX="75.6" android:translateY="70.2" android:scaleX="0.137" android:scaleY="0.137">
+                  <path android:fillColor="#D9E2FF" android:pathData="M281,430L681,297C714,286 747,311 747,345C747,350 746,355 744,360C698,480 652,618 605,762C599,781 583,791 563,791C544,791 528,781 520,764C490,698 458,641 422,607C385,572 333,547 278,520C261,512 251,495 251,476C251,455 263,437 281,430Z"/>
+                  <path android:fillColor="#2D2F3B" android:pathData="M547,378L568,448.5L638,469.5L568,491L547,561L526,491L456,469.5L526,448.5Z"/>
+              </group>
+          </vector>
+          GROF
+          for f in $R/values-v31/styles.xml $R/values-night/styles.xml; do
+            sed -i -E 's#(<item name="android:windowSplashScreenAnimatedIcon">)[^<]*#\1@drawable/grof_splash#; s#(<item name="android:windowSplashScreenBackground">)[^<]*#\1\#181B26#' $f
+            grep -q '@drawable/grof_splash' $f
+          done
       - name: Free space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - name: Build
