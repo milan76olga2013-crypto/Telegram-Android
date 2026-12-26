@@ -2059,7 +2059,7 @@ jobs:
                       if (size != null) {
                           BackupImageView image = new BackupImageView(context);
                           image.setRoundRadius(AndroidUtilities.dp(16));
-                          image.setImage(ImageLocation.getForPhoto(size, post.media.photo), "400_300", null, post);
+                          image.setImage(ImageLocation.getForPhoto(size, post.media.photo), "400_300", (android.graphics.drawable.Drawable) null, post);
                           LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(220));
                           params.topMargin = AndroidUtilities.dp(10);
                           card.addView(image, params);
