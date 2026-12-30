@@ -2226,7 +2226,7 @@ jobs:
           public class GrofExtra {
               private static final String COUNTER = "https://abacus.jasoncameron.dev/";
               private static final String NAME = "/grofgram-milan76/installs";
-              public static final String INVITE = "Залетай в GrofGram: мод Telegram со значками и лентой 💜 https://t.me/TapeGrof";
+              public static final String INVITE = "Залетай в GrofGram: мод Telegram со значками и лентой 💜 https://t.me/GrofGram";
               public static final String HELP = "\n.дата : сегодняшнее число\n.время : который час\n.дней 31.12 : сколько дней осталось\n.рандом 1 100 : число из диапазона\n.разрядка текст : р а з р я д к а\n.зачерк текст : зачёркнутый текст\n.грофграм : приглашение в GrofGram\n.твоё_слово : твой шаблон из настроек";
 
               private static volatile boolean counting;
@@ -2615,6 +2615,369 @@ jobs:
           ''')
           edit(S, '"Фишки", "шаблоны, подпись"', '"Фишки", "меню, стикеры, шаблоны"')
           edit(S, '.remove("grof_seek").apply();', '.remove("grof_seek").remove("grof_sticker_size").apply();')
+          PY
+      - name: "GrofGram: снег и метки"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofParticles.java <<'GROF'
+          package org.telegram.ui;
+
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.view.View;
+
+          import org.telegram.messenger.MessagesController;
+
+          import java.lang.ref.WeakReference;
+          import java.util.Random;
+
+          /** Падающий снег, сердечки или звёздочки поверх приложения. Нажатия проходят насквозь. */
+          public class GrofParticles extends View {
+              private static final int COUNT = 36;
+              private static WeakReference<GrofParticles> current;
+              private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Path heart = new Path();
+              private final Path star = new Path();
+              private final float[] x = new float[COUNT], y = new float[COUNT], size = new float[COUNT], speed = new float[COUNT], phase = new float[COUNT];
+              private long last;
+
+              public GrofParticles(Context context) {
+                  super(context);
+                  Random random = new Random();
+                  for (int i = 0; i < COUNT; i++) {
+                      x[i] = random.nextFloat();
+                      y[i] = random.nextFloat();
+                      size[i] = 0.5f + random.nextFloat();
+                      speed[i] = 0.03f + random.nextFloat() * 0.05f;
+                      phase[i] = random.nextFloat() * 6.28f;
+                  }
+                  heart.moveTo(0, 1);
+                  heart.cubicTo(-1.6f, -0.1f, -0.7f, -1.3f, 0, -0.45f);
+                  heart.cubicTo(0.7f, -1.3f, 1.6f, -0.1f, 0, 1);
+                  heart.close();
+                  star.moveTo(0, -1.2f);
+                  star.lineTo(0.3f, -0.3f);
+                  star.lineTo(1.2f, 0);
+                  star.lineTo(0.3f, 0.3f);
+                  star.lineTo(0, 1.2f);
+                  star.lineTo(-0.3f, 0.3f);
+                  star.lineTo(-1.2f, 0);
+                  star.lineTo(-0.3f, -0.3f);
+                  star.close();
+                  setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                  current = new WeakReference<>(this);
+              }
+
+              public static int mode() {
+                  return MessagesController.getGlobalMainSettings().getInt("grof_particles", 0);
+              }
+
+              public static void setMode(int mode) {
+                  MessagesController.getGlobalMainSettings().edit().putInt("grof_particles", mode).apply();
+                  GrofParticles view = current == null ? null : current.get();
+                  if (view != null) view.invalidate();
+              }
+
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  int mode = mode();
+                  if (mode == 0) return;
+                  long now = System.currentTimeMillis();
+                  float step = Math.min(100, now - last) / 1000f;
+                  last = now;
+                  float unit = getResources().getDisplayMetrics().density * 3.2f;
+                  paint.setColor(mode == 1 ? 0xB3E8F4FF : mode == 2 ? 0xB3FF5F8F : 0xC0A56BFF);
+                  for (int i = 0; i < COUNT; i++) {
+                      y[i] += speed[i] * step;
+                      if (y[i] > 1.03f) y[i] = -0.03f;
+                      float px = x[i] * getWidth() + (float) Math.sin(now / 900.0 + phase[i]) * unit * 3;
+                      float py = y[i] * getHeight();
+                      float r = unit * size[i];
+                      if (mode == 1) {
+                          canvas.drawCircle(px, py, r * 0.8f, paint);
+                      } else {
+                          canvas.save();
+                          canvas.translate(px, py);
+                          canvas.scale(r * 1.3f, r * 1.3f);
+                          canvas.drawPath(mode == 2 ? heart : star, paint);
+                          canvas.restore();
+                      }
+                  }
+                  postInvalidateDelayed(33);
+              }
+          }
+          GROF
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofTags.java <<'GROF'
+          package org.telegram.ui;
+
+          import android.graphics.Canvas;
+          import android.graphics.ColorFilter;
+          import android.graphics.Paint;
+          import android.graphics.PixelFormat;
+          import android.graphics.RectF;
+          import android.graphics.drawable.Drawable;
+          import android.text.Spanned;
+          import android.text.SpannableStringBuilder;
+          import android.text.style.ImageSpan;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import org.telegram.messenger.AndroidUtilities;
+          import org.telegram.messenger.MessagesController;
+
+          import java.util.ArrayList;
+
+          /** Цветные метки на профиле. Выдаются в панели, лежат в badges.json в разделе tags. */
+          public class GrofTags {
+              private static final int[] COLORS = {0xFF7B4DFF, 0xFF2196F3, 0xFF2FA34A, 0xFFFF7A2F, 0xFFFF4D7D, 0xFF00A7A0, 0xFFD99A00};
+
+              public static String[] of(long dialogId) {
+                  ArrayList<String> result = new ArrayList<>();
+                  try {
+                      JSONObject all = new JSONObject(MessagesController.getGlobalMainSettings().getString("grof_badges_cache", "")).optJSONObject("tags");
+                      JSONArray list = all == null ? null : all.optJSONArray(String.valueOf(dialogId));
+                      for (int i = 0; list != null && i < list.length() && result.size() < 6; i++) {
+                          String tag = list.optString(i).trim();
+                          if (tag.length() > 0) result.add(tag.length() > 20 ? tag.substring(0, 20) : tag);
+                      }
+                  } catch (Exception ignore) {}
+                  return result.toArray(new String[0]);
+              }
+
+              public static void footer(SpannableStringBuilder builder, long dialogId) {
+                  String[] tags = of(dialogId);
+                  if (tags.length == 0) return;
+                  if (builder.length() > 0) builder.append("\n\n");
+                  Chips chips = new Chips(tags);
+                  chips.setBounds(0, 0, chips.getIntrinsicWidth(), chips.getIntrinsicHeight());
+                  int start = builder.length();
+                  builder.append("x");
+                  builder.setSpan(new ImageSpan(chips, ImageSpan.ALIGN_BOTTOM), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              }
+
+              private static class Chips extends Drawable {
+                  private final String[] tags;
+                  private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  private final float[] left, top, width;
+                  private final int total, height;
+
+                  Chips(String[] tags) {
+                      this.tags = tags;
+                      text.setColor(0xFFFFFFFF);
+                      text.setTextSize(AndroidUtilities.dp(13));
+                      text.setTypeface(AndroidUtilities.bold());
+                      total = Math.min(AndroidUtilities.displaySize.x - AndroidUtilities.dp(56), AndroidUtilities.dp(420));
+                      left = new float[tags.length];
+                      top = new float[tags.length];
+                      width = new float[tags.length];
+                      float x = 0, y = 0;
+                      for (int i = 0; i < tags.length; i++) {
+                          width[i] = text.measureText(tags[i]) + AndroidUtilities.dp(22);
+                          if (x > 0 && x + width[i] > total) {
+                              x = 0;
+                              y += AndroidUtilities.dp(32);
+                          }
+                          left[i] = x;
+                          top[i] = y;
+                          x += width[i] + AndroidUtilities.dp(6);
+                      }
+                      height = (int) y + AndroidUtilities.dp(28);
+                  }
+
+                  @Override
+                  public void draw(Canvas canvas) {
+                      float r = AndroidUtilities.dp(13);
+                      for (int i = 0; i < tags.length; i++) {
+                          float x = getBounds().left + left[i], y = getBounds().top + top[i];
+                          back.setColor(COLORS[(tags[i].hashCode() & 0x7fffffff) % COLORS.length]);
+                          canvas.drawRoundRect(new RectF(x, y, x + width[i], y + AndroidUtilities.dp(26)), r, r, back);
+                          canvas.drawText(tags[i], x + AndroidUtilities.dp(11), y + AndroidUtilities.dp(18), text);
+                      }
+                  }
+
+                  @Override
+                  public void setAlpha(int alpha) {}
+
+                  @Override
+                  public void setColorFilter(ColorFilter filter) {}
+
+                  @Override
+                  public int getOpacity() {
+                      return PixelFormat.TRANSLUCENT;
+                  }
+
+                  @Override
+                  public int getIntrinsicWidth() {
+                      return total;
+                  }
+
+                  @Override
+                  public int getIntrinsicHeight() {
+                      return height;
+                  }
+              }
+          }
+          GROF
+      - name: "GrofGram: эффекты и шрифты"
+        run: |
+          python3 <<'PY'
+          U = 'TMessagesProj/src/main/java/org/telegram/ui/'
+          n = chr(10)
+
+          def edit(name, old, new):
+              s = open(U + name, encoding='utf-8').read()
+              assert s.count(old) == 1, (name, old, s.count(old))
+              open(U + name, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          # новые значки
+          B = 'GrofBadges.java'
+          edit(B, '"blogger", "supporter"};', '"blogger", "supporter", "owner", "admin", "vip", "og", "donator", "artist", "gamer", "coder", "legend", "helper", "media", "top"};')
+          edit(B, '"Блогер", "Саппортер"};', '"Блогер", "Саппортер", "Владелец", "Админ", "VIP", "Старожил", "Донатер", "Артист", "Геймер", "Кодер", "Легенда", "Помощник", "Медиа", "Топ"};')
+          edit(B, '"поддерживает GrofGram"};', '"поддерживает GrofGram", "владелец GrofGram", "админ GrofGram", "VIP в GrofGram", "в GrofGram с самого начала", "донатер GrofGram", "артист в GrofGram", "геймер в GrofGram", "кодер GrofGram", "легенда GrofGram", "помогает в GrofGram", "медиа GrofGram", "в топе GrofGram"};')
+          edit(B, '0xFF3F6FE0, 0xFFFF4D7D};', '0xFF3F6FE0, 0xFFFF4D7D, 0xFFB00020, 0xFF5C6BC0, 0xFFC79100, 0xFF8D6E63, 0xFF00C853, 0xFFD500F9, 0xFF00B8D4, 0xFF455A64, 0xFFFF6D00, 0xFF43A047, 0xFF1E88E5, 0xFFF50057};')
+
+          # метки на профиле
+          P = 'ProfileActivity.java'
+          edit(P, 'GrofStyle.card(did) != null) {', 'GrofStyle.card(did) != null || GrofTags.of(did).length > 0) {')
+          edit(P, 'GrofStyle.cardFooter(sb, did);', 'GrofStyle.cardFooter(sb, did);' + n + '                            GrofTags.footer(sb, did);')
+
+          # снег поверх приложения
+          edit('LaunchActivity.java', 'setContentView(frameLayout);', 'setContentView(frameLayout);' + n + '        addContentView(new GrofParticles(this), new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));')
+
+          # шрифт сообщений
+          edit('ActionBar/Theme.java', 'chat_msgTextPaint.setTextSize(dp(SharedConfig.fontSize));' + n + '            chat_msgGameTextPaint',
+               'chat_msgTextPaint.setTextSize(dp(SharedConfig.fontSize));' + n + '            org.telegram.ui.GrofExtra.font(chat_msgTextPaint);' + n + '            chat_msgGameTextPaint')
+
+          X = 'GrofExtra.java'
+          edit(X, '''    public static String signature() {''', '''    public static final String[] FONTS = {"", "comfortaa", "unbounded", "russo", "lobster", "pacifico", "caveat", "pixel", "mono"};
+              public static final String[] FONT_NAMES = {"Обычный", "Comfortaa", "Unbounded", "Russo One", "Lobster", "Pacifico", "Caveat", "Пиксельный", "Rubik Mono"};
+
+              public static String messageFont() {
+                  return prefs().getString("grof_msg_font", "");
+              }
+
+              public static void setMessageFont(String font) {
+                  prefs().edit().putString("grof_msg_font", font).apply();
+              }
+
+              public static void font(android.text.TextPaint paint) {
+                  String font = messageFont();
+                  if (font.length() > 0) paint.setTypeface(GrofStyle.typeface(font));
+              }
+
+              private static String newYear() {
+                  Calendar next = Calendar.getInstance();
+                  int year = next.get(Calendar.YEAR) + 1;
+                  next.clear();
+                  next.set(year, Calendar.JANUARY, 1, 0, 0);
+                  long minutes = (next.getTimeInMillis() - System.currentTimeMillis()) / 60000;
+                  return "🎄 До " + year + " года: " + minutes / 1440 + " д " + minutes / 60 % 24 + " ч " + minutes % 60 + " мин";
+              }
+
+              public static String signature() {''')
+          edit(X, '''            case "дней": return days(rest);''', '''            case "дней": return days(rest);
+                      case "нг": return rest.length() > 0 ? null : newYear();''')
+          edit(X, '.грофграм : приглашение в GrofGram', '.грофграм : приглашение в GrofGram\\n.нг : сколько до Нового года')
+
+          S = 'GrofGramSettingsActivity.java'
+          edit(S, 'page == 7 ? "Фишки" :', 'page == 7 ? "Фишки" : page == 8 ? "Эффекты и шрифты" :')
+          edit(S, 'item.id >= 31 && item.id <= 37', 'item.id >= 31 && item.id <= 38')
+          edit(S, '            items.add(UItem.asShadow("Установки считаются', '''            items.add(UItem.asButton(38, R.drawable.msg_palette, "Эффекты и шрифты", "снег, шрифты"));
+                      items.add(UItem.asShadow("Установки считаются''')
+          edit(S, '        } else if (page == 7) {', '''        } else if (page == 8) {
+                      items.add(UItem.asHeader("Эффект на экране"));
+                      items.add(UItem.asSlideView(new String[]{"Нет", "Снег", "Сердца", "Звёзды"}, Math.max(0, Math.min(3, GrofParticles.mode())), GrofParticles::setMode));
+                      items.add(UItem.asShadow("Падает поверх всего приложения и не мешает нажимать. Немного тратит батарею."));
+                      items.add(UItem.asHeader("Шрифт сообщений"));
+                      for (int i = 0; i < GrofExtra.FONTS.length; i++) {
+                          items.add(UItem.asButton(500 + i, GrofExtra.FONT_NAMES[i], GrofExtra.FONTS[i].equals(GrofExtra.messageFont()) ? "✓" : ""));
+                      }
+                      items.add(UItem.asShadow("После выбора перезапусти GrofGram. Шрифт видишь только ты."));
+                  } else if (page == 7) {''')
+          edit(S, '        } else if (item.id == 47) {', '''        } else if (item.id >= 500 && item.id < 500 + GrofExtra.FONTS.length) {
+                      GrofExtra.setMessageFont(GrofExtra.FONTS[item.id - 500]);
+                      listView.adapter.update(true);
+                      android.widget.Toast.makeText(getParentActivity(), "Перезапусти GrofGram", android.widget.Toast.LENGTH_SHORT).show();
+                  } else if (item.id == 47) {''')
+          edit(S, '.remove("grof_sticker_size").apply();', '.remove("grof_sticker_size").remove("grof_particles").remove("grof_msg_font").apply();')
+          PY
+      - name: "GrofGram: игры"
+        run: |
+          python3 <<'PY'
+          p = 'TMessagesProj/src/main/java/org/telegram/ui/GrofExtra.java'
+          s = open(p, encoding='utf-8').read()
+
+          def edit(old, new):
+              global s
+              assert s.count(old) == 1, (old, s.count(old))
+              s = s.replace(old, new)
+
+          edit('''            case "дней": return days(rest);''', '''            case "комплимент": return (rest.length() > 0 ? rest + ", " : "") + pick("с тобой реально легко", "у тебя отличный вкус", "ты сегодня в ударе", "с тобой всегда интересно", "ты умеешь поднять настроение", "на тебя можно положиться") + " ✨";
+                      case "печенька": return rest.length() > 0 ? null : "🥠 " + pick("Скоро придёт хорошая новость", "То, что откладываешь, получится с первого раза", "Напиши тому, о ком подумал", "Тебя ждёт удачный день", "Маленький шаг сегодня даст большой результат", "Кто-то по тебе скучает", "Пора отдохнуть, ты заслужил");
+                      case "пара": return rest.length() == 0 ? null : "💞 " + rest + ": совместимость " + Math.abs(rest.toLowerCase(Locale.ROOT).hashCode() % 101) + "%";
+                      case "дуэль": return rest.length() == 0 ? null : "⚔️ Дуэль с " + rest + ": " + pick("победа за мной!", "победил " + rest + "!", "ничья, расходимся");
+                      case "слоты": {
+                          if (rest.length() > 0) return null;
+                          String[] reel = {"🍒", "🍋", "⭐", "💎"};
+                          Random random = new Random();
+                          int a = random.nextInt(4), b = random.nextInt(4), c = random.nextInt(4);
+                          return "🎰 " + reel[a] + reel[b] + reel[c] + (a == b && b == c ? " ДЖЕКПОТ!" : a == b || b == c || a == c ? " почти!" : " мимо");
+                      }
+                      case "цуефа": return rest.length() > 0 ? null : pick("✊ Камень", "✌️ Ножницы", "✋ Бумага");
+                      case "оценка": return rest.length() == 0 ? null : rest + ": " + (1 + new Random().nextInt(10)) + "/10";
+                      case "хлоп": return rest.length() == 0 ? null : rest.replaceAll("\\\\s+", " 👏 ") + " 👏";
+                      case "рамка": return rest.length() == 0 ? null : "✦•······•✦\\n" + rest + "\\n✦•······•✦";
+                      case "подчерк": return rest.length() == 0 ? null : rest.replaceAll("(.)", "$1\\u0332");
+                      case "дней": return days(rest);''')
+          edit('''    private static String days(String date) {''', '''    private static String pick(String... values) {
+                  return values[new Random().nextInt(values.length)];
+              }
+
+              private static String days(String date) {''')
+          edit('.нг : сколько до Нового года', '.нг : сколько до Нового года\\\\n.комплимент имя\\\\n.печенька : предсказание\\\\n.пара Аня и Макс : совместимость\\\\n.дуэль имя\\\\n.слоты\\\\n.цуефа : камень, ножницы, бумага\\\\n.оценка что-то\\\\n.хлоп текст\\\\n.рамка текст\\\\n.подчерк текст')
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+      - name: "GrofGram: что нового"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofNews.java <<'GROF'
+          package org.telegram.ui;
+
+          import android.app.Activity;
+
+          import org.telegram.messenger.MessagesController;
+          import org.telegram.messenger.UserConfig;
+          import org.telegram.messenger.browser.Browser;
+          import org.telegram.ui.ActionBar.AlertDialog;
+
+          /** Окно «Что нового» после обновления. Для следующего обновления поменяй VERSION и TEXT. */
+          public class GrofNews {
+              private static final String VERSION = "2026-12-31";
+              private static final String TEXT = "✨ 12 новых значков и метки на профиле\n❄️ Снег, сердца и звёзды на экране\n🔤 Свой шрифт сообщений\n⚡ Повторить, в Избранное, подробности\n💬 Шаблоны, подпись и новые команды\n\nС наступающим! 🎄";
+
+              public static void show(Activity activity) {
+                  if (activity.isFinishing() || !UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated()
+                          || VERSION.equals(MessagesController.getGlobalMainSettings().getString("grof_news", ""))) return;
+                  try {
+                      new AlertDialog.Builder(activity)
+                              .setTitle("GrofGram обновился 💜")
+                              .setMessage(TEXT)
+                              .setPositiveButton("Наш канал", (dialog, which) -> Browser.openUrl(activity, "https://t.me/GrofGram"))
+                              .setNegativeButton("Закрыть", null)
+                              .show();
+                      MessagesController.getGlobalMainSettings().edit().putString("grof_news", VERSION).apply();
+                  } catch (Exception ignore) {}
+              }
+          }
+          GROF
+          python3 <<'PY'
+          p = 'TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java'
+          s = open(p, encoding='utf-8').read()
+          mark = 'addContentView(new GrofParticles(this)'
+          assert s.count(mark) == 1
+          s = s.replace(mark, 'org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> GrofNews.show(this), 1500);' + chr(10) + '        ' + mark)
+          open(p, 'w', encoding='utf-8').write(s)
           PY
       - name: Free space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
