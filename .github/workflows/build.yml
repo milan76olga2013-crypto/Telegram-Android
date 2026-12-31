@@ -2979,6 +2979,458 @@ jobs:
           s = s.replace(mark, 'org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> GrofNews.show(this), 1500);' + chr(10) + '        ' + mark)
           open(p, 'w', encoding='utf-8').write(s)
           PY
+      - name: "GrofGram: инструменты"
+        run: |
+          python3 <<'PY'
+          p = 'TMessagesProj/src/main/java/org/telegram/ui/GrofExtra.java'
+          s = open(p, encoding='utf-8').read()
+
+          def edit(old, new):
+              global s
+              assert s.count(old) == 1, (old, s.count(old))
+              s = s.replace(old, new)
+
+          edit('''            case "дней": return days(rest);''', '''            case "калк": return calc(rest);
+                      case "капс": return rest.length() == 0 ? null : rest.toUpperCase(new Locale("ru"));
+                      case "реверс": return rest.length() == 0 ? null : new StringBuilder(rest).reverse().toString();
+                      case "счёт":
+                      case "счет": return rest.length() == 0 ? null : "🔢 Слов: " + rest.split("\\\\s+").length + ", символов: " + rest.length();
+                      case "лесенка": {
+                          String[] words = rest.split("\\\\s+");
+                          if (rest.length() == 0 || words.length > 20) return null;
+                          StringBuilder stairs = new StringBuilder();
+                          for (int i = 0; i < words.length; i++) {
+                              if (i > 0) stairs.append('\\n');
+                              for (int j = 0; j < i; j++) stairs.append("\\u2003");
+                              stairs.append(words[i]);
+                          }
+                          return stairs.toString();
+                      }
+                      case "проценты": {
+                          String[] two = rest.split("\\\\s+");
+                          if (two.length != 2) return null;
+                          String value = calc(two[0] + "*" + two[1] + "/100");
+                          return value == null ? null : two[0] + "% от " + two[1] + " = " + value.substring(value.lastIndexOf(' ') + 1);
+                      }
+                      case "дней": return days(rest);''')
+
+          edit('''    private static String pick(String... values) {''', '''    /** Калькулятор: + - * / и скобки, запятая тоже считается точкой. */
+              private static String calc(String input) {
+                  String expression = input.replace(" ", "").replace(',', '.').replace('х', '*').replace('x', '*').replace(':', '/').replace('×', '*').replace('÷', '/');
+                  if (expression.length() == 0 || expression.length() > 100) return null;
+                  try {
+                      int[] at = {0};
+                      double value = sum(expression, at);
+                      if (at[0] != expression.length() || Double.isNaN(value) || Double.isInfinite(value)) return null;
+                      String result = new java.math.BigDecimal(value).round(new java.math.MathContext(12)).stripTrailingZeros().toPlainString();
+                      return "🧮 " + input + " = " + result;
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              private static double sum(String s, int[] at) {
+                  double value = product(s, at);
+                  while (at[0] < s.length() && (s.charAt(at[0]) == '+' || s.charAt(at[0]) == '-')) {
+                      char op = s.charAt(at[0]++);
+                      double next = product(s, at);
+                      value = op == '+' ? value + next : value - next;
+                  }
+                  return value;
+              }
+
+              private static double product(String s, int[] at) {
+                  double value = number(s, at);
+                  while (at[0] < s.length() && (s.charAt(at[0]) == '*' || s.charAt(at[0]) == '/')) {
+                      char op = s.charAt(at[0]++);
+                      double next = number(s, at);
+                      value = op == '*' ? value * next : value / next;
+                  }
+                  return value;
+              }
+
+              private static double number(String s, int[] at) {
+                  if (s.charAt(at[0]) == '-') {
+                      at[0]++;
+                      return -number(s, at);
+                  }
+                  if (s.charAt(at[0]) == '(') {
+                      at[0]++;
+                      double value = sum(s, at);
+                      if (s.charAt(at[0]++) != ')') throw new IllegalArgumentException();
+                      return value;
+                  }
+                  int start = at[0];
+                  while (at[0] < s.length() && (Character.isDigit(s.charAt(at[0])) || s.charAt(at[0]) == '.')) at[0]++;
+                  return Double.parseDouble(s.substring(start, at[0]));
+              }
+
+              private static String pick(String... values) {''')
+          edit('.подчерк текст', '.подчерк текст\\\\n.калк (2+3)*4\\\\n.проценты 15 2000\\\\n.капс текст\\\\n.реверс текст\\\\n.лесенка текст\\\\n.счет текст')
+          open(p, 'w', encoding='utf-8').write(s)
+
+          n = 'TMessagesProj/src/main/java/org/telegram/ui/GrofNews.java'
+          s = open(n, encoding='utf-8').read()
+          edit('VERSION = "2026-12-31";', 'VERSION = "2026-12-31-2";')
+          edit('и новые команды', 'и новые команды\\\\n🧮 Калькулятор: .калк 2+2*3')
+          open(n, 'w', encoding='utf-8').write(s)
+          PY
+      - name: "GrofGram: утилиты"
+        run: |
+          cat > TMessagesProj/src/main/java/org/telegram/ui/GrofFeedActivity.java <<'GROF'
+          package org.telegram.ui;
+
+          import android.content.Context;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.EditText;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import org.json.JSONArray;
+          import org.telegram.messenger.AndroidUtilities;
+          import org.telegram.messenger.BuildVars;
+          import org.telegram.messenger.MessagesController;
+          import org.telegram.messenger.browser.Browser;
+          import org.telegram.ui.ActionBar.AlertDialog;
+          import org.telegram.ui.ActionBar.BaseFragment;
+          import org.telegram.ui.ActionBar.Theme;
+
+          import java.security.SecureRandom;
+          import java.util.Calendar;
+          import java.util.Locale;
+
+          /** Вкладка «Утилиты». Имя класса осталось от старой вкладки, чтобы не трогать панель вкладок. */
+          public class GrofFeedActivity extends BaseFragment implements MainTabsActivity.TabFragmentDelegate {
+              private ScrollView scroll;
+              private LinearLayout list;
+              private LinearLayout row;
+
+              @Override
+              public View createView(Context context) {
+                  actionBar.setTitle("Утилиты");
+                  actionBar.setAllowOverlayTitle(true);
+                  FrameLayout root = new FrameLayout(context);
+                  root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+                  scroll = new ScrollView(context);
+                  scroll.setClipToPadding(false);
+                  scroll.setPadding(AndroidUtilities.dp(6), 0, AndroidUtilities.dp(6), AndroidUtilities.dp(160));
+                  list = new LinearLayout(context);
+                  list.setOrientation(LinearLayout.VERTICAL);
+                  scroll.addView(list, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+                  root.addView(scroll, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                  fragmentView = root;
+                  build(context);
+                  return fragmentView;
+              }
+
+              @Override
+              public void onParentScrollToTop() {
+                  if (scroll != null) scroll.smoothScrollTo(0, 0);
+              }
+
+              private void build(Context context) {
+                  header(context);
+                  section(context, "Общение");
+                  tile(context, "📞", "Написать по номеру", "без добавления в контакты", 0xFF2FA34A, () ->
+                          ask("Номер телефона", "+7 900 000-00-00", InputType.TYPE_CLASS_PHONE, value -> {
+                              String digits = value.replaceAll("[^0-9]", "");
+                              if (digits.length() == 11 && digits.startsWith("8") && !value.trim().startsWith("+")) digits = "7" + digits.substring(1);
+                              if (digits.length() < 7) toast("Это не похоже на номер");
+                              else Browser.openUrl(getParentActivity(), "https://t.me/+" + digits);
+                          }));
+                  tile(context, "🔎", "Открыть по юзернейму", "чат или канал сразу", 0xFF2196F3, () ->
+                          ask("Юзернейм", "@GrofGram", InputType.TYPE_CLASS_TEXT, value -> {
+                              String name = value.trim().replace("@", "");
+                              if (!name.matches("[A-Za-z0-9_]{4,32}")) toast("Это не похоже на юзернейм");
+                              else Browser.openUrl(getParentActivity(), "https://t.me/" + name);
+                          }));
+                  tile(context, "⏰", "Напоминание", "придёт в Избранное", 0xFFFF7A2F, () -> {
+                      saved();
+                      toast("Напиши текст, зажми кнопку отправки и выбери напоминание");
+                  });
+                  tile(context, "⭐", "Избранное", "твои сохранёнки", 0xFFD99A00, this::saved);
+
+                  section(context, "Инструменты");
+                  tile(context, "📝", "Заметки", "только на этом телефоне", 0xFF7B4DFF, this::notes);
+                  tile(context, "🧮", "Калькулятор", "со скобками", 0xFF00A7A0, () ->
+                          ask("Пример", "(250+90)*3", InputType.TYPE_CLASS_TEXT, value -> {
+                              String result = GrofExtra.run(".калк " + value.trim());
+                              if (result == null) toast("Не получилось посчитать");
+                              else result("Результат", result);
+                          }));
+                  tile(context, "🔐", "Пароль", "надёжный, 16 знаков", 0xFFFF4D7D, this::password);
+                  tile(context, "🔤", "Текст", "раскладка, транслит, регистр", 0xFF5C6BC0, () ->
+                          ask("Твой текст", "ghbdtn", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, this::transform));
+                  tile(context, "💬", "Мои шаблоны", "быстрые ответы", 0xFF8D6E63, () -> presentFragment(new GrofGramSettingsActivity(7)));
+                  tile(context, "📱", "Об устройстве", "версия и модель", 0xFF455A64, () -> result("Об устройстве",
+                          "Модель: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid: " + Build.VERSION.RELEASE + "\nGrofGram на базе Telegram " + BuildVars.BUILD_VERSION_STRING + "\nМой ID: " + GrofStyle.self()));
+
+                  section(context, "Быстрые настройки");
+                  tile(context, "🌐", "Прокси", "подключение", 0xFF2196F3, () -> presentFragment(new ProxyListActivity()));
+                  tile(context, "🧹", "Очистить кэш", "освободить память", 0xFF2FA34A, () -> presentFragment(new CacheControlActivity()));
+                  tile(context, "🛡", "Устройства", "кто вошёл в аккаунт", 0xFFE53935, () -> presentFragment(new SessionsActivity(0)));
+                  tile(context, "🔒", "Приватность", "номер, был в сети", 0xFF7B4DFF, () -> presentFragment(new PrivacySettingsActivity()));
+                  tile(context, "🔔", "Уведомления", "звуки и чаты", 0xFFFF7A2F, () -> presentFragment(new NotificationsSettingsActivity()));
+                  tile(context, "🎨", "Темы", "цвета и обои", 0xFFD500F9, () -> presentFragment(new ThemeActivity(0)));
+                  tile(context, "📁", "Папки", "порядок в чатах", 0xFF00B8D4, () -> presentFragment(new FiltersSetupActivity()));
+                  tile(context, "📊", "Трафик", "и автозагрузка", 0xFF5C6BC0, () -> presentFragment(new DataSettingsActivity()));
+
+                  section(context, "GrofGram");
+                  tile(context, "⚙️", "Настройки", "все фишки", 0xFF7B4DFF, () -> presentFragment(new GrofGramSettingsActivity()));
+                  tile(context, "❄️", "Эффекты и шрифты", "снег, сердца", 0xFF3FA9FF, () -> presentFragment(new GrofGramSettingsActivity(8)));
+                  tile(context, "📢", "Наш канал", "@GrofGram", 0xFFFF4D7D, () -> Browser.openUrl(getParentActivity(), "https://t.me/GrofGram"));
+                  tile(context, "🤝", "Позвать друга", "поделиться ссылкой", 0xFF2FA34A, () -> {
+                      android.content.Intent share = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                      share.setType("text/plain");
+                      share.putExtra(android.content.Intent.EXTRA_TEXT, GrofExtra.INVITE);
+                      getParentActivity().startActivity(android.content.Intent.createChooser(share, "Позвать друга"));
+                  });
+              }
+
+              private void header(Context context) {
+                  int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+                  String hello = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
+                  String date = new java.text.SimpleDateFormat("EEEE, d MMMM", new Locale("ru")).format(new java.util.Date());
+                  TextView view = text(context, hello + " 👋\n" + date, 20, 0xFFFFFFFF);
+                  view.setTypeface(AndroidUtilities.bold());
+                  view.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(24), AndroidUtilities.dp(20), AndroidUtilities.dp(24));
+                  GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF7B4DFF, 0xFF3FA9FF});
+                  gradient.setCornerRadius(AndroidUtilities.dp(24));
+                  view.setBackground(gradient);
+                  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  params.setMargins(AndroidUtilities.dp(4), AndroidUtilities.dp(10), AndroidUtilities.dp(4), 0);
+                  list.addView(view, params);
+              }
+
+              private void section(Context context, String title) {
+                  TextView view = text(context, title, 15, Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
+                  view.setTypeface(AndroidUtilities.bold());
+                  view.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(18), AndroidUtilities.dp(12), AndroidUtilities.dp(4));
+                  list.addView(view);
+                  row = null;
+              }
+
+              private void tile(Context context, String emoji, String title, String subtitle, int color, Runnable action) {
+                  if (row == null || row.getChildCount() == 2) {
+                      row = new LinearLayout(context);
+                      row.setBaselineAligned(false);
+                      list.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                  }
+                  LinearLayout card = new LinearLayout(context);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(14), AndroidUtilities.dp(10), AndroidUtilities.dp(14));
+                  GradientDrawable back = new GradientDrawable();
+                  back.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                  back.setCornerRadius(AndroidUtilities.dp(20));
+                  card.setBackground(back);
+                  card.setMinimumHeight(AndroidUtilities.dp(118));
+
+                  TextView icon = text(context, emoji, 20, 0xFFFFFFFF);
+                  icon.setGravity(Gravity.CENTER);
+                  GradientDrawable circle = new GradientDrawable();
+                  circle.setShape(GradientDrawable.OVAL);
+                  circle.setColor(color);
+                  icon.setBackground(circle);
+                  card.addView(icon, new LinearLayout.LayoutParams(AndroidUtilities.dp(42), AndroidUtilities.dp(42)));
+
+                  TextView name = text(context, title, 15, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                  name.setTypeface(AndroidUtilities.bold());
+                  name.setPadding(0, AndroidUtilities.dp(8), 0, 0);
+                  card.addView(name);
+                  card.addView(text(context, subtitle, 12, Theme.getColor(Theme.key_windowBackgroundWhiteGrayText)));
+                  card.setOnClickListener(v -> {
+                      if (getParentActivity() != null) action.run();
+                  });
+                  LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+                  params.setMargins(AndroidUtilities.dp(4), AndroidUtilities.dp(4), AndroidUtilities.dp(4), AndroidUtilities.dp(4));
+                  row.addView(card, params);
+                  if (row.getChildCount() == 1) row.setWeightSum(2);
+              }
+
+              private TextView text(Context context, String value, int size, int color) {
+                  TextView view = new TextView(context);
+                  view.setText(value);
+                  view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+                  view.setTextColor(color);
+                  return view;
+              }
+
+              private void toast(String value) {
+                  Toast.makeText(getParentActivity(), value, Toast.LENGTH_LONG).show();
+              }
+
+              private void saved() {
+                  Bundle args = new Bundle();
+                  args.putLong("user_id", GrofStyle.self());
+                  presentFragment(new ChatActivity(args));
+              }
+
+              private void ask(String title, String hint, int type, java.util.function.Consumer<String> done) {
+                  EditText input = new EditText(getParentActivity());
+                  input.setInputType(type);
+                  input.setHint(hint);
+                  input.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                  input.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle(title);
+                  builder.setView(input);
+                  builder.setPositiveButton("Готово", (dialog, which) -> {
+                      String value = input.getText().toString();
+                      if (value.trim().length() > 0) AndroidUtilities.runOnUIThread(() -> done.accept(value), 200);
+                  });
+                  builder.setNegativeButton("Отмена", null);
+                  showDialog(builder.create());
+              }
+
+              private void result(String title, String value) {
+                  if (getParentActivity() == null) return;
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle(title);
+                  builder.setMessage(value);
+                  builder.setPositiveButton("Копировать", (dialog, which) -> AndroidUtilities.addToClipboard(value));
+                  builder.setNegativeButton("Закрыть", null);
+                  showDialog(builder.create());
+              }
+
+              private void password() {
+                  String alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*";
+                  SecureRandom random = new SecureRandom();
+                  StringBuilder password = new StringBuilder();
+                  for (int i = 0; i < 16; i++) password.append(alphabet.charAt(random.nextInt(alphabet.length())));
+                  result("Новый пароль", password.toString());
+              }
+
+              private void transform(String value) {
+                  CharSequence[] names = {"Исправить раскладку", "Транслит латиницей", "ВСЕ БОЛЬШИЕ", "все маленькие", "Задом наперёд"};
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle("Что сделать?");
+                  builder.setItems(names, (dialog, which) -> {
+                      String out;
+                      if (which == 0) {
+                          out = GrofFun.run(".раскладка " + value);
+                      } else if (which == 1) {
+                          out = translit(value);
+                      } else if (which == 2) {
+                          out = value.toUpperCase(new Locale("ru"));
+                      } else if (which == 3) {
+                          out = value.toLowerCase(new Locale("ru"));
+                      } else {
+                          out = new StringBuilder(value).reverse().toString();
+                      }
+                      String ready = out == null ? value : out;
+                      AndroidUtilities.runOnUIThread(() -> result("Готово", ready), 200);
+                  });
+                  showDialog(builder.create());
+              }
+
+              static String translit(String value) {
+                  String from = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+                  String[] to = {"a", "b", "v", "g", "d", "e", "yo", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"};
+                  StringBuilder out = new StringBuilder();
+                  for (int i = 0; i < value.length(); i++) {
+                      char c = value.charAt(i);
+                      int index = from.indexOf(Character.toLowerCase(c));
+                      if (index < 0) out.append(c);
+                      else if (Character.isUpperCase(c) && to[index].length() > 0) out.append(Character.toUpperCase(to[index].charAt(0))).append(to[index].substring(1));
+                      else out.append(to[index]);
+                  }
+                  return out.toString();
+              }
+
+              private JSONArray stored() {
+                  try {
+                      return new JSONArray(MessagesController.getGlobalMainSettings().getString("grof_notes", "[]"));
+                  } catch (Exception e) {
+                      return new JSONArray();
+                  }
+              }
+
+              private void store(JSONArray notes) {
+                  MessagesController.getGlobalMainSettings().edit().putString("grof_notes", notes.toString()).apply();
+              }
+
+              private void notes() {
+                  JSONArray notes = stored();
+                  CharSequence[] items = new CharSequence[notes.length() + 1];
+                  items[0] = "➕ Новая заметка";
+                  for (int i = 0; i < notes.length(); i++) {
+                      String note = notes.optString(i).replace('\n', ' ');
+                      items[i + 1] = note.length() > 40 ? note.substring(0, 40) + "…" : note;
+                  }
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle("Заметки");
+                  builder.setItems(items, (dialog, which) -> AndroidUtilities.runOnUIThread(() -> {
+                      if (which == 0) {
+                          ask("Новая заметка", "Что запомнить?", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, value -> {
+                              store(stored().put(value));
+                              notes();
+                          });
+                      } else {
+                          note(which - 1);
+                      }
+                  }, 200));
+                  builder.setNegativeButton("Закрыть", null);
+                  showDialog(builder.create());
+              }
+
+              private void note(int index) {
+                  if (getParentActivity() == null) return;
+                  String value = stored().optString(index);
+                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+                  builder.setTitle("Заметка");
+                  builder.setMessage(value);
+                  builder.setPositiveButton("Копировать", (dialog, which) -> AndroidUtilities.addToClipboard(value));
+                  builder.setNeutralButton("Удалить", (dialog, which) -> {
+                      JSONArray notes = stored();
+                      notes.remove(index);
+                      store(notes);
+                  });
+                  builder.setNegativeButton("Закрыть", null);
+                  showDialog(builder.create());
+              }
+          }
+          GROF
+      - name: "GrofGram: иконка и вкладка"
+        run: |
+          python3 <<'PY'
+          import base64
+          U = 'TMessagesProj/src/main/java/org/telegram/ui/'
+          R = 'TMessagesProj/src/main/res/'
+
+          def edit(path, old, new):
+              s = open(path, encoding='utf-8').read()
+              assert s.count(old) == 1, (path, old, s.count(old))
+              open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+
+          # иконка
+          FG = 'iVBORw0KGgoAAAANSUhEUgAAAbAAAAGwCAMAAAD/kMAYAAAAwFBMVEX///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABzVbVyAAAAQHRSTlMA/lDOLrBukQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACdStqAAABAZJREFUeNrt3eGOozoMBtCUAHn/N96iarStVM0AAyXf6Jzfu3slWzaOSbmlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXGuc2TW0YRSLBMN2+1Fk4crL1MIhJULYWTVyCsrWYxCYoW2osLVueY2nZWghTUrbuTPdJ2VJiadnyFAvLlkExLFvLjkrcgrIlYWHZkrCwbElYWLbsE8Oy5eQclq07756TsuUR9pls1dthdMSY2rJKzMuWGfHCbFUjR1Rt1VFHjJoyWtlTYlb1J5jrutdas46YNMHf/6xDWNBMuEx723uit82XnY6X0M9GjpxdxvKXRoewmM3T42Fk5IjZEz42gk1HTNnqPmplcAjr77z1ba3oiBHZ+l8rk0NYQLaeamXwJiwgW8/Tg5EjIFvP56nqEHZqug56Czns+RetpbYab7fDX/OPOuJ5Z67D8vU87jmE9V9fL+Pe5BB2kuPq67VWmkPYKdpB2ZrHN1+Tqg5hXRbYNOx/9SkDnx7o208PoaHpiMephzfC95/aqw5hl3fEadj2ecRJR7xypq/jEf8xa6kPHsK2VVh5W2EOYZ89Nf/6GSYDn19z/Dgljs1aqrM9R9t7DtMRL1tMTXPZsekQ/6s2U+92idVaqu9d/WsCmkV9j6uOX70Ps5a6vMS2/bM6YrnyPsf2Ox1iv890xqcAqo4YMSlueYRZ1Jfrr+Fsufkr7h08yDbcrbeo7yJlOmJYykYdMStlq3+BaVHfR8pW/8bZWqqTlK1dc4h0J8eyQUfMStnKL+HoiN2sq1Z1RGupo43T/p44W9RfkrK6d9lRjRxJX1epOmLYVthvjP7IqxcdsetHmY74J+4QWNRHFpmQZhWZV5dhRaYjpt7UIeKmjhkx7I6wjliy7uGLY4m6JGxGDBs9dMSwjIlhVsZ0xLDnmI4YljHxy5rudcSS9a0IHTFs5yF4JWqvqCOGDfc6YtjgIXBZg4efQIQ9xvwEIuwxJmpZjzEzYthpzIxYsi6/CVlWUzQjhjVFM2LYpCheWcdnHTHs+Kwjhs0dgpU1d+iIJeuGh1Nz2NwhUln7Dh0xrMTMiGGjvThljfberISVmBkxrMQEKev0rCOGlZiOGFZiQpRVYjpiWInpiGElJj5ZZzEdMazEdMSwEhOdErW09zWwsBLTEcNKTGhK1KtnHTGsxPxfBUrWxW2BySoxt29K1EbREyxstHdbKitj8lWSrm57fiU8yL6GxWqez0naMOiFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZPoHB7AqUMtut5UAAAAASUVORK5CYII='
+          LEGACY = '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'
+          open(R + 'drawable-nodpi/grofgram_fg.png', 'wb').write(base64.b64decode(FG))
+          open(R + 'mipmap-xxxhdpi/grofgram.png', 'wb').write(base64.b64decode(LEGACY))
+
+          # вкладка «Утилиты» вместо ленты
+          edit(R + 'values/strings.xml', '<string name="GrofFeed">Лента</string>', '<string name="GrofFeed">Утилиты</string>')
+          edit(U + 'MainTabsActivity.java', 'GlassTabView.TabAnimation.NEWS, R.string.GrofFeed', 'GlassTabView.TabAnimation.CHECKLIST, R.string.GrofFeed')
+
+          S = U + 'GrofGramSettingsActivity.java'
+          s = open(S, encoding='utf-8').read()
+          lines = [l for l in s.split(chr(10)) if 'UItem.asButton(42,' not in l]
+          assert len(lines) == len(s.split(chr(10))) - 1
+          open(S, 'w', encoding='utf-8').write(chr(10).join(lines))
+
+          N = U + 'GrofNews.java'
+          edit(N, 'VERSION = "2026-12-31-2";', 'VERSION = "2026-12-31-3";')
+          edit(N, '✨ 12 новых значков', '🧰 Новая вкладка «Утилиты»\\n💜 Новая иконка\\n✨ 12 новых значков')
+          PY
       - name: Free space
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
       - name: Build
